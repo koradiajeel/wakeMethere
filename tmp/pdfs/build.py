@@ -1,0 +1,158 @@
+﻿from reportlab.pdfgen.canvas import Canvas
+from reportlab.lib.utils import simpleSplit
+from pathlib import Path
+import textwrap
+out='output/pdf/WakeMeThere-Backend.pdf'
+c=Canvas(out,pagesize=(595,842))
+c.setTitle('WakeMeThere | A Python developer’s guide to the phone backend')
+navy='#112C42'; teal='#006F66'
+def t(x,y,s,size=11,f='Helvetica',color=navy):
+ c.setFillColor(color);c.setFont(f,size);c.drawString(x,y,s)
+def page(title,sub):
+ global y
+ if c.getPageNumber()>0 and 'y' in globals():
+  print(c.getPageNumber(),int(y));c.showPage()
+ n=c.getPageNumber()
+ c.bookmarkPage(str(n));c.addOutlineEntry(title,str(n))
+ t(42,801,'WAKE ME THERE     /     ENGINEERING GUIDE',10,'Helvetica-Bold',teal)
+ t(481,801,'30 DEC 2026',10)
+ t(42,746,title,25,'Helvetica-Bold')
+ t(42,720,sub,11,'Helvetica-Bold',teal)
+ t(42,30,'ON-DEVICE LOGIC     /     EXPO 58',9,'Helvetica-Bold',teal)
+ t(505,30,'%02d'%n,11,'Helvetica-Bold')
+ y=692
+def p(h,s):
+ global y
+ t(42,y-13,h,13,'Helvetica-Bold',teal);y-=30
+ for l in simpleSplit(s,'Helvetica',10.7,508):
+  t(42,y,l,10.7);y-=14
+ y-=9
+def code(s):
+ global y
+ rows=s.splitlines();ht=10*len(rows)+20
+ c.setFillColor(navy);c.roundRect(40,y-ht,515,ht,7,fill=1,stroke=0)
+ y-=18
+ for l in rows:
+  t(51,y,l,8.35,'Courier','#E2F7F3');y-=10
+ y-=10
+def src(path,a,b):
+ lines=Path(path).read_text(encoding='utf-8-sig').splitlines()
+ code('\n'.join(f'{i:3}  '+l.expandtabs(4).replace('    ','  ') for i,l in enumerate(lines,1) if a<=i<=b and l.strip()))
+bg='src/services/backgroundLocation.ts'
+al='src/services/alarm.ts'
+page('How WakeMeThere wakes you','A Python developer’s guide to the TypeScript backend')
+p('Where is the server?','The trip runs on the phone. The repository contains no web server, API endpoint or remote trip database. Think of App.tsx as the controller, the location task as an event worker and AsyncStorage as a local key-value store. The phone supplies GPS readings.')
+code('Choose destination + radius  ->  Start  ->  save active_trip\n                                              |\nPhone sends GPS batch  ->  filter  ->  calculate distance\n                                              |\n                                save trip_update\n                                  /          \\\n                    App reads state          startAlarm()\n                                  \\          /\n                                I\'m Awake  ->  Stop')
+p('Read this first','The screen reads saved results once a second while active. The worker receives GPS separately. A responsive screen can show an old position. Check the saved timestamp before assuming the distance calculation is wrong.')
+p('Find your way around','02   TypeScript through Python eyes     /     03   Startup and destination selection\n04   Start and permissions     /     05   Saved data     /     06-08   GPS worker\n09   Distance math     /     10   Worked trip     /     11-12   Sound and shutdown\n13   Screen refresh     /     14   Other files     /     15   Build configuration\n16   Error lookup     /     17   Device test plan')
+p('How to use the code panels','Numbers on the left are editor line numbers from this working copy, including uncommitted files. Blank lines are skipped and indentation compressed. Search by function name after edits. Unnumbered examples illustrate the logic. PDF bookmarks jump to each topic.')
+page('Read TypeScript like Python','Syntax used in this project   /   .ts holds logic and .tsx also allows UI markup')
+p('Names and values','const binds a name once. Its object can still change. let allows reassignment. A type describes the expected shape, like a Python TypedDict. TypeScript checks it during development. JSON loaded at runtime can still contain unexpected values.')
+code('type Coords = { latitude: number; longitude: number };\nconst point: Coords = { latitude: 22, longitude: 79 };\n// Python equivalent for the value\npoint = {"latitude": 22, "longitude": 79}')
+p('Read operators from the inside out','trip.id reads a property, similar to trip["id"]. === compares without coercing types. !== means unequal. ! means negation, && means and, || means or. null means intentionally empty. undefined often means a missing field. Both are falsy.')
+code('previous?.ringing ?? false\n# Python idea, assuming a valid record\nprevious["ringing"] if previous is not None else False')
+p('Two different question marks','?. stops a property lookup on null or undefined. ?? supplies a default only for those two values, preserving 0 and false. A ? B : C means B if A else C. In a parameter declaration, radius?: number allows the argument to be omitted.')
+p('Functions and imports','(a, b) => a - b works like lambda a, b: a - b. Braces around a function body require an explicit return for a value. export exposes a name to other modules. import type is for checking only. const { trip, update } = result extracts two named fields.')
+p('Asynchronous work','An async JS function starts when called and returns a Promise, roughly a future. A Python async def call creates a coroutine that needs awaiting or scheduling. await lets other work run. throw, catch and finally correspond to raise, except and finally. A return inside try still runs finally.')
+page('From launch to a destination','index.ts   /   App.tsx 1-59, 236-440   /   src/screens/MapScreen.tsx')
+src('index.ts',1,10)
+p('1    Load the task definition','Importing App also evaluates its imports. backgroundLocation.ts defines the named task at module scope. registerRootComponent hands App to Expo. Defining a callback makes it available for later. Start separately requests location updates.')
+p('2    Hold values between renders','useState returns the current value and a setter. Calling setDestination schedules a render with the new point. useRef stores a mutable .current value without requesting a render. App begins with no destination, no distance and a 0.5 km radius.')
+src('App.tsx',37,48)
+p('3    Choose a point','MapScreen lines 25-85 request foreground access and try to center on the phone. cancelled prevents a late result after leaving. interacted protects a manual pan or tap. Lines 97-160 start at the destination or (22, 79), save a tap locally and draw a circle in meters. Confirm passes selected to App. Cancel closes without committing it.')
+p('4    Or use the test button','App lines 236-285 request a high-accuracy fix and copy it into both coords and destination. This only chooses a point. Press Start to create a trip. A later GPS sample must still qualify. Radius choices are 0.5, 1, 2, 5, 10 and 20 km.')
+p('Why Start can be disabled','At line 430 the button requires ready, a destination, no active trip and no pending operation. ready becomes true after a successful refresh. Look for Refresh error if every selection control stays disabled.')
+page('What Start actually does',bg+'   /   App.tsx 159-198')
+src(bg,174,212)
+p('Validate, then replace','App locks operation.current, increments revision and clears the displayed distance. The service rejects missing inputs or nonpositive radius. It requests foreground permission first, then background. Only after both grants does it stop any previous trip. An Alarm stopped log during Start can therefore be normal.')
+p('Save before subscribing','Date.now() gives milliseconds. One call creates a string ID and another records the start time. The shorthand destination means destination: destination. JSON.stringify is like json.dumps. Saving first lets an early callback find the trip.')
+p('Registration and rollback, lines 213-235','High accuracy is requested with killServiceOnDestroy enabled. The catch attempts cleanup and rethrows so App can display the error. Cleanup can itself fail and obscure the initial exception. The 5000 ms setting is a request, not a clock. distanceInterval is zero. The service notification identifies the tracking session.')
+page('Two records explain the trip',bg+'   /   AsyncStorage')
+src(bg,10,55)
+p('active_trip answers “Where am I going?”','Trip holds the destination, radius in kilometers, start time and ID. The ID links observations to this run. The task name identifies the worker across trips. generation is an in-memory cancellation counter. These three identifiers have different jobs.')
+p('trip_update answers “What happened last?”','Each accepted batch replaces the last update. coords and distance describe the newest fix. ringing remembers whether any accepted fix entered the radius. timestamp is the GPS sample time. There is no route history here.')
+p('Read the return type','Promise<Trip | null> means awaiting the result yields a Trip or null, like async def read() -> Trip | None. getItem reads a string. JSON.parse is like json.loads. Missing or empty data yields null. Invalid JSON throws. Valid JSON with wrong fields can still pass parsing.')
+p('What survives a restart?','The records can survive a new JS runtime. The queue, player and counters live in memory. A saved trip alone cannot establish that the native GPS subscription is running.')
+page('Which GPS samples count?',bg+'   /   Worker, part 1')
+src(bg,60,96)
+p('The callback receives a batch','LocationObject[] means a list of fixes. The callback unpacks data and error from one argument. A reported error is logged immediately. No data or an empty locations array ends the callback. The code expects locations to exist whenever data exists.')
+p('One batch at a time','taskQueue starts as an already resolved Promise. .then schedules work behind the previous batch, like one Python consumer processing jobs in order. currentGeneration captures the counter at arrival. If Stop increments it while work waits, the old job exits.')
+p('Discard old readings','Only a previous update with the same trip ID supplies the cutoff. .filter keeps timestamps at or after startedAt and strictly newer than that cutoff. .sort subtracts timestamps to put the oldest first. The filter compares against the prior batch, so equal times inside one new batch can both pass.')
+code('# Same selection in Python, assuming a matching previous record\ncutoff = previous["timestamp"] if previous else 0\nfresh = sorted((x for x in locations\n                if x.timestamp >= started_at and x.timestamp > cutoff),\n               key=lambda x: x.timestamp)')
+page('Why the alarm stays on',bg+'   /   Worker, part 2')
+src(bg,97,145)
+p('Keep the first hit','ringing starts from the last matching update or false. wasRinging copies its value before scanning. for ... of visits values like Python’s for ... in. Any fix at or inside the radius sets ringing true. No later fix sets it false during this trip.')
+p('Report the latest position separately','JavaScript uses array.length - 1 where Python often uses [-1]. The code keeps latitude and longitude from that last fix and calculates its distance again. An earlier fix can trigger the alarm even when the displayed distance is now outside the radius.')
+p('Check again after awaiting','A user could have stopped or replaced the trip during an asynchronous read. The worker checks both ID and generation before writing. This reduces stale work. It does not make multiple storage operations atomic. The next page shows another check before sound.')
+page('From a saved hit to sound',bg+'   /   Worker, part 3')
+src(bg,147,169)
+p('Read the condition as a change','ringing && !wasRinging means the trip has just changed from outside to triggered. The worker reads the trip once more before calling startAlarm. Later updates can change distance without starting another player.')
+code('Previous     Any fix inside?     Saved ringing     Call startAlarm?\nfalse        no                  false             no\nfalse        yes                 true              yes, if still current\ntrue         no                  true              no\ntrue         yes                 true              no')
+p('Why a failed batch need not block the next one','work.catch logs a rejected job. Since the handler returns normally, the next .then can run. await taskQueue keeps the task waiting for its queued work. The catch covers errors inside the queued callback, while the initial task error has its own branch.')
+p('A silent alarm can still appear on screen','The write finishes before playback starts. A saved true can survive a playback failure or a new runtime. The next batch sees true already and skips the start call. Check the audio logs before changing the distance calculation. Stop and start a fresh test trip to reset this transition.')
+page('Distance in kilometers','src/utils/distance.ts   /   The Haversine formula')
+src('src/utils/distance.ts',1,30)
+p('Translate each operation','Coords gives both points the same two numeric fields. R approximates Earth’s radius in km. GPS supplies degrees, while sin and cos take radians. toRad multiplies by pi and divides by 180. ** 2 squares a value, just as in Python.')
+p('Why the cosine factors?','A degree of longitude covers less ground near the poles. The cosine terms account for that change. h combines the north-south and east-west differences. Twice the arcsine of its square root gives the central angle. Multiplying by R gives surface distance.')
+code('from math import radians, sin, cos, asin, sqrt\n\ndef distance_km(a, b):\n    lat1, lat2 = radians(a["latitude"]), radians(b["latitude"])\n    dlat = lat2 - lat1\n    dlon = radians(b["longitude"] - a["longitude"])\n    h = sin(dlat / 2)**2 + cos(lat1)*cos(lat2)*sin(dlon / 2)**2\n    return 2 * 6371 * asin(sqrt(h))')
+p('Three checks you can do by hand','Identical points give 0. Swapping the points gives the same distance. From (0, 0) to (0, 0.004) the result is about 0.445 km, inside 500 m. Road distance can be longer because the calculation ignores turns and obstacles.')
+p('Watch the units','App and worker compare raw kilometers. MapScreen multiplies by 1000 for the drawn circle. toFixed(2) rounds only the displayed text. A raw 0.504 km displays as 0.50 km but exceeds a 0.5 km radius.')
+page('Follow one trip by hand','Worked example   /   Synthetic readings, time shown in relative milliseconds')
+p('The starting record','Imagine pressing Start with destination (0, 0) and radius 0.5 km. Use 1000 as the trip start time and "1000" as its ID. The last matching update was at 2000 and had ringing false. All samples below have latitude zero.')
+code('Incoming time    Longitude       Approx. km       Decision\n  900            0.001           0.111            before start\n 2000            0.002           0.222            already processed\n 5000            0.006           0.667            keep\n 3000            0.007           0.778            keep\n 4000            0.004           0.445            keep')
+p('Predict the result before reading on','Which reading decides whether to wake you? Which reading supplies the number on the alarm screen? Sort the surviving times into 3000, 4000, 5000 before comparing them.')
+p('At 4000 the trip crosses the threshold','The first accepted fix is outside. The next fix is inside, so ringing changes to true. The last fix is outside again. The flag stays true. The stored result below rounds distance for readability.')
+code('{"tripId": "1000", "coords": {"latitude": 0, "longitude": 0.006},\n "distance": 0.667, "ringing": true, "timestamp": 5000}')
+p('At 5000 the screen can show 0.67 km','The worker writes that record, checks the current trip and requests sound once. App reads the saved result and renders AlarmScreen. A repeat batch ending at 5000 has no fresh samples. A new fix at 6000 updates distance without starting a second alarm.')
+p('After dismissal','I’m Awake invokes the same stop function as the main Stop button. A successful stop removes both records. A fresh trip can ring again.')
+page('How playback starts',al+'   /   startAlarm')
+src(al,1,65)
+p('Three module variables','player holds the audio object or null. alarmActive rejects duplicate starts in this runtime. ++session increments first and captures the new number. If Stop runs during audio setup, its increment invalidates this pending start. Vibration is requested before the audio try block.')
+p('Follow the two catches','The mode requests silent-mode and background playback. require points to the bundled WAV. loop repeats it and volume sets the player gain. A lock-screen error is logged locally so play can still run. The outer audio catch logs failures but leaves alarmActive true. Alarm started means play was called, without confirming audible output.')
+page('What Stop cleans up','src/services/backgroundLocation.ts 240-263   /   src/services/alarm.ts 70-end')
+src(bg,240,264)
+src(al,70,110)
+p('Order matters','generation++ invalidates queued GPS work. Deleting active_trip tells future callbacks to exit. The service checks for a native subscription before stopping it. The finally block runs even if that check throws. stopAlarm invalidates audio setup, cancels vibration and detaches the player. Its inner finally attempts removal even if pausing fails.')
+p('When Stop failed appears','The first storage deletion is outside try. If it fails, later cleanup is skipped. If stopAlarm throws, the update deletion is skipped. Inspect the first exception, both keys and the native subscription separately. The UI can show no trip while a subscription remains.')
+page('How the screen catches up','App.tsx 61-156, 201-233, 288-323   /   src/screens/AlarmScreen.tsx')
+src(bg,268,294)
+p('Read a consistent pair','getBackgroundState hides an update belonging to another trip. The two reads are separate. A trip can exist before its first fix, so update may legitimately be null. getLastBackgroundUpdate converts a matching timestamp to an ISO string for the old test screen.')
+src('App.tsx',78,86)
+p('Reject a stale refresh','refreshing prevents overlapping reads. operation.current blocks reads during Start, Stop and test selection. revision changes when one of those actions begins. If a read returns after an entire action has finished, the revision mismatch still catches it. mounted blocks results after leaving.')
+p('When does React read again?','useEffect runs refresh initially, every 1000 ms while active and on returning to active. Cleanup clears the timer and listener. A trip restores tracking, radius and destination. Its update supplies coords, km and ringing. No trip clears tracking and ringing but can leave old status or distance visible.')
+p('Who actually stops the alarm?','App checks ringing before mapOpen. AlarmScreen formats distance and binds onPress to onAwake. App passes stop as that callback. The screen owns neither the player nor the GPS subscription.')
+page('Other files and unused paths','src/services/location.ts   /   src/screens/BackgroundTestScreen.tsx   /   empty files')
+src('src/services/location.ts',1,40)
+p('A separate foreground helper','requestLocationPermission unpacks status and converts it to a boolean. watchLocation accepts a function that takes Coords and returns no useful value (void). The arrow passes just latitude and longitude to the caller. The returned promise resolves to a subscription whose remove method stops this watcher.')
+p('Before changing these settings','This helper requests Balanced accuracy, 5000 ms and 10 m. App uses backgroundLocation.ts for trip tracking, so edits here will not change that worker. The map and test destination also call Expo Location directly.')
+p('The older test screen cannot start a trip','BackgroundTestScreen.tsx calls startBackgroundTracking() with no arguments. The optional parameters allow that to typecheck. The runtime guard immediately throws Select destination and radius first. App does not render this screen. Use Current Location (Test) followed by Start exercises the live path.')
+p('Other test buttons','Refresh asks for the ISO timestamp and converts it to local time. Stop calls the service. Back also stops tracking before calling onClose. A failed stop can therefore keep this screen open if it is ever wired back in.')
+p('Four empty files','src/services/storage.ts and src/types/index.ts contain no code. Storage lives in backgroundLocation.ts. Coords is exported from distance.ts and also declared locally in App and MapScreen. src/screens/HomeScreen.tsx and TrackingScreen.tsx are empty too. The main controls live in App.tsx.')
+page('What the build files control','Configuration map   /   Look here when behavior differs between devices')
+p('package.json and package-lock.json','main selects index.ts. Expo ~58.1.5 is the SDK dependency. expo-location supplies GPS, expo-task-manager receives tasks, AsyncStorage holds JSON, expo-audio plays the WAV and react-native-maps draws the picker. The lockfile records resolved dependencies. Compare it when a problem starts after installing packages.')
+p('app.json on Android','The location plugin enables Android background location and the foreground service. The Android permission list includes coarse, fine and background location, foreground services, media playback and notifications. These declarations are separate from the two runtime permission checks on page 4.')
+p('Locking, closing and restarting','The tracking options include killServiceOnDestroy: true. Test locking the screen separately from closing the app. RECEIVE_BOOT_COMPLETED appears in configuration, but this code contains no explicit boot recovery routine. A saved record is insufficient evidence of live GPS.')
+p('iOS and audio','The iOS section sets supportsTablet. The location plugin options shown target Android. The audio plugin is listed without explicit options. Verify the installed build’s background capabilities and test on each target device before relying on locked-screen behavior.')
+p('eas.json','development uses a development client and internal distribution. preview also uses internal distribution. production enables autoIncrement. The project uses remote versioning. Record the installed build profile when reporting a failure. Native configuration changes need to be included in the build being tested.')
+p('tsconfig.json and project checks','The project extends expo/tsconfig.base with strict checking. Type errors can expose missing null checks. Neither TypeScript nor lint can verify live GPS delivery, OS permission choices or audible playback.')
+code('npx tsc --noEmit                 # check types\nnpx expo lint                    # check source rules\nnpx expo start                   # start the development server')
+page('Find the first failing step','Troubleshooting   /   Search for these exact strings in the editor or device logs')
+p('“Refresh error:” or disabled controls   /   pp. 5, 13','Inspect the original exception from getBackgroundState. Check whether both stored strings parse and use the expected fields. A failure before setReady(true) leaves the initial controls disabled. Preserve anonymized evidence before resetting test data.')
+p('“Select destination and radius first”   /   pp. 4, 14','Check the caller’s arguments. The old test screen passes neither value. In App, confirm a map point and select a positive radius in kilometers.')
+p('“Foreground permission denied” or “Background permission denied”','Identify which prompt failed and inspect that app’s location access in device settings. Map access alone proves only foreground access. “Location permission denied” comes from the one-fix test button in App.')
+p('Active status with no moving distance   /   pp. 5-7','Compare trip.startedAt, update.tripId and update.timestamp. Check whether the task is registered and receiving samples. Inspect the raw task error and “Background task error:” before blaming the timer. “Remaining distance:” appears after a successful update write.')
+p('Distance updates but no “Destination alarm triggered”   /   p. 8','Compare raw kilometers with radius. Check whether the previous update already had ringing true. Verify the trip ID and generation still match. A route can cross a small circle between sampled points without any recorded fix inside.')
+p('Alarm screen with no sound   /   p. 11','Look for “Alarm audio error:” and “Alarm started”. Check the WAV path, media output route and device volume. “Lock screen controls error:” alone still allows play. If ringing was already saved, a fresh test trip resets the one-time trigger.')
+p('“Stop failed” or stale data   /   p. 12','Check whether active_trip was deleted, the native subscription stopped, “Alarm stopped” appeared and trip_update was removed. Distinguish leftover text in App from a new GPS timestamp.')
+page('Test a change on your phone','Repeatable checks   /   Expected outcomes from the source, pending device verification')
+p('01    Establish a baseline','Record the platform, build profile, permission choices and time. Use a stationary test location. Keep media volume comfortable. Run the two code checks on page 15. For background tests use a development build with this project’s native settings.')
+p('02    Trigger without traveling','Choose Use Current Location (Test), keep 500 m and press Start. Wait for a fresh reading. If it is within 0.5 km, expect the following sequence for a successful first hit. A cleanup message may appear before it.')
+code('Remaining distance: <number in km>\nDestination alarm triggered\nAlarm started\n# Press I\'m Awake\nAlarm stopped')
+p('03    Check the opposite case','Select a map point several kilometers away and use 500 m. Confirm that a fresh distance appears and the alarm stays off while every reading remains outside. Stop. Start again with a different destination and verify that readings belong to the new ID.')
+p('04    Separate background delivery from UI refresh','On a far-away test trip, note the last GPS timestamp. Lock the phone, wait for several requested intervals and unlock. Inspect timestamps from the locked period. A single new reading after unlock cannot prove delivery while locked. Repeat separately on each target platform.')
+p('05    Check cancellation','Start a near trip and dismiss it when the alarm appears. Confirm that vibration and playback stop, that both storage keys are absent and that a late callback cannot restart sound. Reopen the app and check for stale labels separately.')
+p('06    Save a useful bug report','Include expected versus actual behavior, build, permission state, radius, sample age, ID match, previous ringing flag, first error and last successful log. Use synthetic coordinates or redact personal locations. Reproduce the smallest failing step before changing code.')
+print(y);c.save()
+from pypdf import PdfReader
+assert len(PdfReader(out).pages)==17
+

@@ -1,7 +1,9 @@
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
+  AppState,
+  Alert,
   Button,
   StyleSheet,
   Text,
@@ -10,13 +12,13 @@ import {
   ScrollView,
 } from "react-native";
 
-import {
-  requestLocationPermission,
-  watchLocation,
-} from "./src/services/location";
+import * as Location from "expo-location";
 
-import { distanceKm } from "./src/utils/distance";
-import { startAlarm, stopAlarm } from "./src/services/alarm";
+import {
+  startBackgroundTracking,
+  stopBackgroundTracking,
+  getBackgroundState,
+} from "./src/services/backgroundLocation";
 
 import AlarmScreen from "./src/screens/AlarmScreen";
 import MapScreen from "./src/screens/MapScreen";
@@ -47,118 +49,246 @@ export default function App() {
 
   const [tracking, setTracking] = useState(false);
 
-  const sub = useRef<{ remove: () => void } | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const fired = useRef(false);
+  const [ready, setReady] = useState(false);
 
-  const session = useRef<object | null>(null);
+  const operation = useRef(false);
+
+  const revision = useRef(0);
+
+
+  // READ BACKGROUND TRACKING DATA
+
+  useEffect(() => {
+
+    let mounted = true;
+
+    let refreshing = false;
+
+    const refresh = async () => {
+
+      if (operation.current || refreshing) return;
+
+      refreshing = true;
+
+      const currentRevision = revision.current;
+
+      try {
+
+        const { trip, update } =
+          await getBackgroundState();
+
+        if (
+          !mounted ||
+          operation.current ||
+          revision.current !== currentRevision
+        ) return;
+
+        setReady(true);
+
+        if (trip) {
+
+          setTracking(true);
+          setDestination(trip.destination);
+          setRadius(trip.radius);
+          setMapOpen(false);
+
+          setStatus("Background tracking active");
+
+          if (update) {
+
+            setCoords(update.coords);
+
+            setKm(update.distance);
+
+            setRinging(update.ringing);
+          } else {
+            setRinging(false);
+          }
+
+        } else {
+
+          setTracking(false);
+
+          setRinging(false);
+        }
+
+      } catch (error) {
+
+        console.error("Refresh error:", error);
+
+      } finally {
+
+        refreshing = false;
+      }
+    };
+
+    refresh();
+
+    const interval = setInterval(() => {
+
+      if (AppState.currentState === "active") {
+        refresh();
+      }
+
+    }, 1000);
+
+    const listener = AppState.addEventListener(
+      "change",
+      (state) => {
+
+        if (state === "active") {
+          refresh();
+        }
+      }
+    );
+
+    return () => {
+
+      mounted = false;
+
+      clearInterval(interval);
+
+      listener.remove();
+    };
+
+  }, []);
 
 
   // START TRACKING
 
   const start = async () => {
 
-    if (!destination) {
-      setStatus("Please select a destination");
-      return;
-    }
+    if (!destination || operation.current) return;
 
-    if (session.current !== null) return;
+    operation.current = true;
 
-    const dest = destination;
+    revision.current++;
 
-    const currentSession = {};
+    setBusy(true);
 
-    session.current = currentSession;
+    setStatus("Starting background GPS...");
 
-    setTracking(true);
     setKm(null);
-    setStatus("Requesting location...");
 
     try {
 
-      const granted = await requestLocationPermission();
+      await startBackgroundTracking(
+        destination,
+        radius
+      );
 
-      if (session.current !== currentSession) return;
+      setTracking(true);
 
-      if (!granted) {
-        session.current = null;
-        setTracking(false);
-        setStatus("Location permission denied");
-        return;
-      }
-
-      fired.current = false;
-
-      setStatus("Tracking...");
-
-      const subscription = await watchLocation((here) => {
-
-        if (session.current !== currentSession) return;
-
-        const d = distanceKm(here, dest);
-
-        setCoords(here);
-
-        setKm(d);
-
-        if (d <= radius && !fired.current) {
-
-          fired.current = true;
-
-          setRinging(true);
-
-          startAlarm();
-        }
-      });
-
-      if (session.current !== currentSession) {
-        subscription.remove();
-        return;
-      }
-
-      sub.current = subscription;
+      setStatus("Background tracking active");
 
     } catch (error) {
 
-      if (session.current !== currentSession) return;
-
-      session.current = null;
-
-      stopAlarm();
-
-      setRinging(false);
       setTracking(false);
-      setStatus("Location tracking failed");
 
-      console.error(error);
+      setStatus(String(error));
+
+    } finally {
+
+      operation.current = false;
+
+      setBusy(false);
     }
   };
 
 
-  // STOP TRACKING
+  // STOP TRACKING AND ALARM
 
-  const stop = () => {
+  const stop = async () => {
 
-    session.current = null;
+    if (operation.current) return;
 
-    sub.current?.remove();
+    operation.current = true;
 
-    sub.current = null;
+    revision.current++;
 
-    stopAlarm();
+    setBusy(true);
 
-    setRinging(false);
+    try {
 
-    setTracking(false);
+      await stopBackgroundTracking();
 
-    setStatus("Stopped");
+      setRinging(false);
+
+      setTracking(false);
+
+      setStatus("Stopped");
+
+    } catch (error) {
+
+      Alert.alert("Stop failed", String(error));
+
+    } finally {
+
+      operation.current = false;
+
+      setBusy(false);
+    }
+  };
+
+
+  // TEMPORARY DESTINATION FOR TESTING
+
+  const useCurrentLocation = async () => {
+
+    if (operation.current) return;
+
+    operation.current = true;
+
+    revision.current++;
+
+    setBusy(true);
+
+    try {
+
+      const permission =
+        await Location.requestForegroundPermissionsAsync();
+
+      if (!permission.granted) {
+        throw new Error("Location permission denied");
+      }
+
+      const location =
+        await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+
+      const selected = {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+      };
+
+      setDestination(selected);
+
+      setCoords(selected);
+
+      setKm(null);
+
+      setStatus("Test destination selected");
+
+    } catch (error) {
+
+      setStatus(String(error));
+
+    } finally {
+
+      operation.current = false;
+
+      setBusy(false);
+    }
   };
 
 
   // ALARM SCREEN
 
   if (ringing) {
+
     return (
       <AlarmScreen
         distance={km}
@@ -171,6 +301,7 @@ export default function App() {
   // MAP SCREEN
 
   if (mapOpen) {
+
     return (
       <MapScreen
         destination={destination}
@@ -184,7 +315,6 @@ export default function App() {
           setKm(null);
 
           setStatus("Destination selected");
-
         }}
         onCancel={() => setMapOpen(false)}
       />
@@ -216,7 +346,6 @@ export default function App() {
           : "--"}
       </Text>
 
-
       <Text style={styles.label}>
         Destination
       </Text>
@@ -228,29 +357,30 @@ export default function App() {
       </Text>
 
       <TouchableOpacity
-        style={[
-          styles.mapButton,
-          tracking && { opacity: 0.5 },
-        ]}
-        disabled={tracking}
+        style={styles.mapButton}
+        disabled={!ready || tracking || busy}
         onPress={() => setMapOpen(true)}
       >
         <Text style={styles.mapButtonText}>
-          {destination
-            ? "Change Destination"
-            : "Select Destination"}
+          Select Destination
         </Text>
       </TouchableOpacity>
 
+      <Button
+        title="Use Current Location (Test)"
+        onPress={useCurrentLocation}
+        disabled={!ready || tracking || busy}
+      />
 
       <Text style={styles.label}>
         Distance to destination
       </Text>
 
       <Text style={styles.big}>
-        {km !== null ? `${km.toFixed(2)} km` : "--"}
+        {km !== null
+          ? `${km.toFixed(2)} km`
+          : "--"}
       </Text>
-
 
       <Text style={styles.radiusTitle}>
         Select alarm radius
@@ -262,13 +392,14 @@ export default function App() {
 
           <TouchableOpacity
             key={option}
-            disabled={tracking}
+            disabled={!ready || tracking || busy}
             onPress={() => setRadius(option)}
             style={[
               styles.radiusButton,
               radius === option && styles.selectedRadius,
             ]}
           >
+
             <Text
               style={[
                 styles.radiusText,
@@ -287,23 +418,22 @@ export default function App() {
 
       <Text style={styles.info}>
         {tracking
-          ? "Stop tracking to change settings."
+          ? "Tracking continues when your phone is locked."
           : `Alarm will ring within ${radius} km.`}
       </Text>
-
 
       <View style={styles.row}>
 
         <Button
           title="Start"
           onPress={start}
-          disabled={tracking || !destination}
+          disabled={!ready || tracking || busy || !destination}
         />
 
         <Button
           title="Stop"
           onPress={stop}
-          disabled={!tracking}
+          disabled={!tracking || busy}
           color="#c0392b"
         />
 
