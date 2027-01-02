@@ -1,5 +1,5 @@
-
 import { useEffect, useRef, useState } from "react";
+import { formatDistance } from "./src/utils/formatDistance";
 
 import {
   AppState,
@@ -31,43 +31,27 @@ type Coords = {
 const RADIUS_OPTIONS = [0.5, 1, 2, 5, 10, 20];
 
 export default function App() {
-
   const [status, setStatus] = useState("Not started");
-
   const [coords, setCoords] = useState<Coords | null>(null);
-
-  const [destination, setDestination] =
-    useState<Coords | null>(null);
-
+  const [destination, setDestination] = useState<Coords | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
-
   const [km, setKm] = useState<number | null>(null);
-
   const [radius, setRadius] = useState(0.5);
-
   const [ringing, setRinging] = useState(false);
-
   const [tracking, setTracking] = useState(false);
-
   const [busy, setBusy] = useState(false);
-
   const [ready, setReady] = useState(false);
 
   const operation = useRef(false);
-
   const revision = useRef(0);
-
 
   // READ BACKGROUND TRACKING DATA
 
   useEffect(() => {
-
     let mounted = true;
-
     let refreshing = false;
 
     const refresh = async () => {
-
       if (operation.current || refreshing) return;
 
       refreshing = true;
@@ -75,9 +59,7 @@ export default function App() {
       const currentRevision = revision.current;
 
       try {
-
-        const { trip, update } =
-          await getBackgroundState();
+        const { trip, update } = await getBackgroundState();
 
         if (
           !mounted ||
@@ -88,7 +70,6 @@ export default function App() {
         setReady(true);
 
         if (trip) {
-
           setTracking(true);
           setDestination(trip.destination);
           setRadius(trip.radius);
@@ -97,29 +78,20 @@ export default function App() {
           setStatus("Background tracking active");
 
           if (update) {
-
             setCoords(update.coords);
-
             setKm(update.distance);
-
             setRinging(update.ringing);
           } else {
             setRinging(false);
           }
-
         } else {
-
           setTracking(false);
-
           setRinging(false);
         }
 
       } catch (error) {
-
         console.error("Refresh error:", error);
-
       } finally {
-
         refreshing = false;
       }
     };
@@ -127,17 +99,14 @@ export default function App() {
     refresh();
 
     const interval = setInterval(() => {
-
       if (AppState.currentState === "active") {
         refresh();
       }
-
     }, 1000);
 
     const listener = AppState.addEventListener(
       "change",
       (state) => {
-
         if (state === "active") {
           refresh();
         }
@@ -145,108 +114,78 @@ export default function App() {
     );
 
     return () => {
-
       mounted = false;
-
       clearInterval(interval);
-
       listener.remove();
     };
 
   }, []);
 
-
   // START TRACKING
 
   const start = async () => {
-
     if (!destination || operation.current) return;
 
     operation.current = true;
-
     revision.current++;
 
     setBusy(true);
-
     setStatus("Starting background GPS...");
-
     setKm(null);
 
     try {
-
-      await startBackgroundTracking(
-        destination,
-        radius
-      );
+      await startBackgroundTracking(destination, radius);
 
       setTracking(true);
-
       setStatus("Background tracking active");
 
     } catch (error) {
-
       setTracking(false);
-
       setStatus(String(error));
 
     } finally {
-
       operation.current = false;
-
       setBusy(false);
     }
   };
-
 
   // STOP TRACKING AND ALARM
 
   const stop = async () => {
-
     if (operation.current) return;
 
     operation.current = true;
-
     revision.current++;
 
     setBusy(true);
 
     try {
-
       await stopBackgroundTracking();
 
       setRinging(false);
-
       setTracking(false);
-
       setStatus("Stopped");
 
     } catch (error) {
-
       Alert.alert("Stop failed", String(error));
 
     } finally {
-
       operation.current = false;
-
       setBusy(false);
     }
   };
 
-
   // TEMPORARY DESTINATION FOR TESTING
 
   const useCurrentLocation = async () => {
-
     if (operation.current) return;
 
     operation.current = true;
-
     revision.current++;
 
     setBusy(true);
 
     try {
-
       const permission =
         await Location.requestForegroundPermissionsAsync();
 
@@ -254,10 +193,9 @@ export default function App() {
         throw new Error("Location permission denied");
       }
 
-      const location =
-        await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.High,
-        });
+      const location = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
 
       const selected = {
         latitude: location.coords.latitude,
@@ -265,30 +203,22 @@ export default function App() {
       };
 
       setDestination(selected);
-
       setCoords(selected);
-
       setKm(null);
-
       setStatus("Test destination selected");
 
     } catch (error) {
-
       setStatus(String(error));
 
     } finally {
-
       operation.current = false;
-
       setBusy(false);
     }
   };
 
-
   // ALARM SCREEN
 
   if (ringing) {
-
     return (
       <AlarmScreen
         distance={km}
@@ -297,23 +227,17 @@ export default function App() {
     );
   }
 
-
   // MAP SCREEN
 
   if (mapOpen) {
-
     return (
       <MapScreen
         destination={destination}
         radius={radius}
         onConfirm={(selected) => {
-
           setDestination(selected);
-
           setMapOpen(false);
-
           setKm(null);
-
           setStatus("Destination selected");
         }}
         onCancel={() => setMapOpen(false)}
@@ -321,11 +245,9 @@ export default function App() {
     );
   }
 
-
   // MAIN SCREEN
 
   return (
-
     <ScrollView contentContainerStyle={styles.container}>
 
       <Text style={styles.title}>
@@ -376,10 +298,10 @@ export default function App() {
         Distance to destination
       </Text>
 
+      {/* SMART DISTANCE FORMATTING */}
+
       <Text style={styles.big}>
-        {km !== null
-          ? `${km.toFixed(2)} km`
-          : "--"}
+        {formatDistance(km)}
       </Text>
 
       <Text style={styles.radiusTitle}>
@@ -387,9 +309,7 @@ export default function App() {
       </Text>
 
       <View style={styles.radiusContainer}>
-
         {RADIUS_OPTIONS.map((option) => (
-
           <TouchableOpacity
             key={option}
             disabled={!ready || tracking || busy}
@@ -399,7 +319,6 @@ export default function App() {
               radius === option && styles.selectedRadius,
             ]}
           >
-
             <Text
               style={[
                 styles.radiusText,
@@ -410,20 +329,17 @@ export default function App() {
                 ? "500 m"
                 : `${option} km`}
             </Text>
-
           </TouchableOpacity>
         ))}
-
       </View>
 
       <Text style={styles.info}>
         {tracking
           ? "Tracking continues when your phone is locked."
-          : `Alarm will ring within ${radius} km.`}
+          : `Alarm will ring within ${formatDistance(radius)}.`}
       </Text>
 
       <View style={styles.row}>
-
         <Button
           title="Start"
           onPress={start}
@@ -436,13 +352,13 @@ export default function App() {
           disabled={!tracking || busy}
           color="#c0392b"
         />
-
       </View>
 
     </ScrollView>
   );
 }
 
+// STYLES
 
 const styles = StyleSheet.create({
 
